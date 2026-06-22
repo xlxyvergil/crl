@@ -1,15 +1,14 @@
 package com.xlxyvergil.crl;
 
-import net.minecraftforge.common.MinecraftForge;
+import com.mojang.logging.LogUtils;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import org.slf4j.Logger;
 
 @Mod(CRL.MODID)
 public class CRL {
     public static final String MODID = "crl";
+    public static final Logger LOGGER = LogUtils.getLogger();
 
-    public CRL(FMLJavaModLoadingContext context) {
-        MinecraftForge.EVENT_BUS.register(RailCurveHandler.class);
-        MinecraftForge.EVENT_BUS.register(CRLApi.class);
+    public CRL() {
     }
 }

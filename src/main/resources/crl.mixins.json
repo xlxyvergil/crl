@@ -4,8 +4,7 @@
   "package": "com.xlxyvergil.crl.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
-    "RailwaysMixin",
-    "HighwaysMixin"
+    "ChunkDriverMixin"
   ],
   "injectors": {
     "defaultRequire": 1
