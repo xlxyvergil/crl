@@ -35,7 +35,7 @@ public final class RailwayConnector {
         double centerX = minX + 7.5;
         double centerZ = minZ + 7.5;
 
-        // 扫描中心区块外一圈（第17格）的所有轨道
+        // 扫描中心区块内边缘（第16格）的所有轨道
         List<BlockPos> allTracks = new ArrayList<>();
         allTracks.addAll(scanOuterRing(level, minX, minZ, maxX, maxZ, trackY, Direction.NORTH));
         allTracks.addAll(scanOuterRing(level, minX, minZ, maxX, maxZ, trackY, Direction.EAST));
@@ -106,7 +106,8 @@ public final class RailwayConnector {
     }
 
     /**
-     * 扫描中心区块外一圈（第17格）指定方向的轨道。
+     * 扫描中心区块自身内边缘（第16格）指定方向的轨道。
+     * 内边缘的格子必属于已加载的中心区块，避免外圈格落在尚未加载的相邻区块而漏检。
      * 顺时针方向：北方从左到右，东方从上到下，南方从右到左，西方从下到上。
      */
     private static List<BlockPos> scanOuterRing(ServerLevel level, int minX, int minZ, int maxX, int maxZ,
@@ -115,8 +116,8 @@ public final class RailwayConnector {
 
         switch (direction) {
             case NORTH -> {
-                // 北面外圈：z = minZ - 1，x 从 minX 到 maxX（从左到右）
-                int z = minZ - 1;
+                // 北面内边缘：z = minZ，x 从 minX 到 maxX（从左到右）
+                int z = minZ;
                 for (int x = minX; x <= maxX; x++) {
                     BlockPos pos = new BlockPos(x, trackY, z);
                     if (hasTrackAt(level, pos)) {
@@ -125,8 +126,8 @@ public final class RailwayConnector {
                 }
             }
             case EAST -> {
-                // 东面外圈：x = maxX + 1，z 从 minZ 到 maxZ（从上到下）
-                int x = maxX + 1;
+                // 东面内边缘：x = maxX，z 从 minZ 到 maxZ（从上到下）
+                int x = maxX;
                 for (int z = minZ; z <= maxZ; z++) {
                     BlockPos pos = new BlockPos(x, trackY, z);
                     if (hasTrackAt(level, pos)) {
@@ -135,8 +136,8 @@ public final class RailwayConnector {
                 }
             }
             case SOUTH -> {
-                // 南面外圈：z = maxZ + 1，x 从 maxX 到 minX（从右到左）
-                int z = maxZ + 1;
+                // 南面内边缘：z = maxZ，x 从 maxX 到 minX（从右到左）
+                int z = maxZ;
                 for (int x = maxX; x >= minX; x--) {
                     BlockPos pos = new BlockPos(x, trackY, z);
                     if (hasTrackAt(level, pos)) {
@@ -145,8 +146,8 @@ public final class RailwayConnector {
                 }
             }
             case WEST -> {
-                // 西面外圈：x = minX - 1，z 从 maxZ 到 minZ（从下到上）
-                int x = minX - 1;
+                // 西面内边缘：x = minX，z 从 maxZ 到 minZ（从下到上）
+                int x = minX;
                 for (int z = maxZ; z >= minZ; z--) {
                     BlockPos pos = new BlockPos(x, trackY, z);
                     if (hasTrackAt(level, pos)) {
