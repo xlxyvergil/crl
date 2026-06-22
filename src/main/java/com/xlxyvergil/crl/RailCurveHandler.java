@@ -23,7 +23,9 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -60,22 +62,30 @@ public class RailCurveHandler {
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
 
-        if (deferredQueue.isEmpty()) {
-            processedThisTick = 0;
-            return;
+        boolean hadWork = false;
+
+        if (!deferredQueue.isEmpty() && processedThisTick < MAX_CHUNKS_PER_TICK) {
+            processedThisTick++;
+            DeferredCurve entry = deferredQueue.poll();
+            if (entry != null) {
+                try {
+                    processChunk(entry.level, entry.chunkPos, entry.railY(), entry.needsCurves(), entry.retries());
+                    hadWork = true;
+                } catch (Exception e) {
+                    if (entry.retries() < MAX_RETRIES) {
+                        deferredQueue.add(new DeferredCurve(entry.level, entry.chunkPos, entry.railY(), entry.needsCurves(), entry.retries() + 1));
+                    }
+                }
+            }
         }
 
-        if (processedThisTick >= MAX_CHUNKS_PER_TICK) return;
+        if (deferredQueue.isEmpty()) {
+            processedThisTick = 0;
+        }
 
-        processedThisTick++;
-        DeferredCurve entry = deferredQueue.poll();
-        if (entry == null) return;
-
-        try {
-            processChunk(entry.level, entry.chunkPos, entry.railY(), entry.needsCurves(), entry.retries());
-        } catch (Exception e) {
-            if (entry.retries() < MAX_RETRIES) {
-                deferredQueue.add(new DeferredCurve(entry.level, entry.chunkPos, entry.railY(), entry.needsCurves(), entry.retries() + 1));
+        if (hadWork) {
+            for (ServerLevel level : CRLApi.pendingRailUpdates.keySet()) {
+                CRLApi.flushPendingRailUpdates(level);
             }
         }
     }
@@ -114,15 +124,54 @@ public class RailCurveHandler {
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
 
+        Set<BlockPos> visited = new HashSet<>();
+
         for (int y = trackY; y < trackY + 9; y++) {
-            boolean registered = false;
-            for (int x = 0; x < 16 && !registered; x++) {
-                for (int z = 0; z < 16 && !registered; z++) {
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
                     BlockPos pos = new BlockPos(minX + x, y, minZ + z);
+                    if (visited.contains(pos)) continue;
+
                     BlockState state = chunk.getBlockState(pos);
                     if (state.getBlock() instanceof ITrackBlock) {
-                        TrackPropagator.onRailAdded(level, pos, state);
-                        registered = true;
+                        CRLApi.scheduleRailUpdate(level, pos);
+                        markConnectedTracksVisited(chunk, pos, visited);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void markConnectedTracksVisited(LevelChunk chunk, BlockPos startPos, Set<BlockPos> visited) {
+        Set<BlockPos> queue = new HashSet<>();
+        queue.add(startPos);
+        visited.add(startPos);
+
+        int minX = chunk.getPos().getMinBlockX();
+        int minZ = chunk.getPos().getMinBlockZ();
+        int maxX = minX + 15;
+        int maxZ = minZ + 15;
+
+        while (!queue.isEmpty()) {
+            BlockPos pos = queue.iterator().next();
+            queue.remove(pos);
+
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) continue;
+                    BlockPos neighbor = pos.offset(dx, 0, dz);
+
+                    if (neighbor.getX() < minX || neighbor.getX() > maxX ||
+                        neighbor.getZ() < minZ || neighbor.getZ() > maxZ) {
+                        continue;
+                    }
+
+                    if (!visited.contains(neighbor)) {
+                        BlockState neighborState = chunk.getBlockState(neighbor);
+                        if (neighborState.getBlock() instanceof ITrackBlock) {
+                            visited.add(neighbor);
+                            queue.add(neighbor);
+                        }
                     }
                 }
             }
@@ -225,8 +274,8 @@ public class RailCurveHandler {
         tbe1.addConnection(connection);
         tbe2.addConnection(connection.secondary());
 
-        TrackPropagator.onRailAdded(level, pos1, level.getBlockState(pos1));
-        TrackPropagator.onRailAdded(level, pos2, level.getBlockState(pos2));
+        CRLApi.scheduleRailUpdate(level, pos1);
+        CRLApi.scheduleRailUpdate(level, pos2);
     }
 
     private static void ensureTrackWithBE(ServerLevel level, BlockPos pos, TrackShape shape) {
