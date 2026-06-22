@@ -25,30 +25,26 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
-/**
- * CRL 对外 API，供 KubeJS 等外部脚本调用。
- * <p>
- * 提供四类功能：
- * 1. 高速公路区块标记管理（HighwaysMixin 写入，KJS 消费）
- * 2. LostCities 高速公路交叉检测
- * 3. Create 轨道 TrackGraph 注册和弯曲连接创建
- * 4. 轨道方块辅助方法
- */
 public class CRLApi {
 
-    // ==================== 高速公路区块标记 ====================
+    private static final int MAX_CHUNKS_PER_TICK = 4;
+    private static int processedThisTick = 0;
 
-    // 高速公路标记：chunkKey -> trackY 列表（可能有多层）
     private static final Map<Long, List<Integer>> highwayMarks = new ConcurrentHashMap<>();
-
-    // 高速公路交叉口标记：chunkKey -> trackY
     private static final Map<Long, Integer> crossingMarks = new ConcurrentHashMap<>();
+
+    private static final ConcurrentLinkedQueue<DeferredRegister> deferredRegisterQueue = new ConcurrentLinkedQueue<>();
+    private record DeferredRegister(ServerLevel level, int chunkX, int chunkZ, int trackY) {}
 
     /** 由 HighwaysMixin 在 worldgen 时调用 */
     public static void markHighway(int chunkX, int chunkZ, int trackY) {
@@ -142,6 +138,10 @@ public class CRLApi {
      * @param trackY 轨道 Y 高度（扫描 trackY 到 trackY+8）
      */
     public static void registerTracksInGraph(ServerLevel level, int chunkX, int chunkZ, int trackY) {
+        deferredRegisterQueue.add(new DeferredRegister(level, chunkX, chunkZ, trackY));
+    }
+
+    private static void doRegisterTracksInGraph(ServerLevel level, int chunkX, int chunkZ, int trackY) {
         if (!level.hasChunk(chunkX, chunkZ)) return;
 
         LevelChunk chunk = level.getChunk(chunkX, chunkZ);
@@ -161,6 +161,26 @@ public class CRLApi {
                 }
             }
         }
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+
+        if (deferredRegisterQueue.isEmpty()) {
+            processedThisTick = 0;
+            return;
+        }
+
+        if (processedThisTick >= MAX_CHUNKS_PER_TICK) return;
+
+        processedThisTick++;
+        DeferredRegister entry = deferredRegisterQueue.poll();
+        if (entry == null) return;
+
+        try {
+            doRegisterTracksInGraph(entry.level(), entry.chunkX(), entry.chunkZ(), entry.trackY());
+        } catch (Exception ignored) {}
     }
 
     // ==================== 轨道弯曲连接 ====================

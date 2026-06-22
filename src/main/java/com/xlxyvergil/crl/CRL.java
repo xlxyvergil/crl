@@ -10,5 +10,6 @@ public class CRL {
 
     public CRL(FMLJavaModLoadingContext context) {
         MinecraftForge.EVENT_BUS.register(RailCurveHandler.class);
+        MinecraftForge.EVENT_BUS.register(CRLApi.class);
     }
 }
